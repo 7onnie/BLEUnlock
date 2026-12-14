@@ -82,19 +82,14 @@ Download the latest `BLEUnlock-vX.Y.Z.dmg` (or `.zip`) from the
 
 ### Keeping permissions across updates
 
-By default macOS re-asks for Bluetooth/Accessibility/Keychain access on **every** update:
-because the releases are signed with a self-signed certificate that your Mac doesn't trust,
-macOS ties each grant to the exact build (which changes every release) instead of to the
-app's stable identity.
+Starting with **1.16.0**, releases are signed with an Apple **Developer ID** certificate and
+notarized. macOS ties your Bluetooth, Accessibility, and saved-password grants to that stable
+identity, so updates keep them without re-prompting.
 
-To make your permissions persist across updates, trust the signing certificate for code
-signing once — choose **Trust Updater Certificate…** from the menu (a single Touch ID /
-password prompt, no admin/sudo needed). After that, updates keep your Bluetooth,
-Accessibility, and saved-password grants and install without re-prompting. The
-**Update Available** dialog also offers **Trust Certificate First…** the next time an update
-is found, and **Check Permissions…** shows whether the certificate is currently trusted.
-
-To undo later: remove **BLEUnlock Fork Signing** in Keychain Access, or run
+Coming from **1.15.x or earlier** (self-signed builds), macOS asks **once** to re-grant
+Accessibility and Bluetooth after updating to 1.16 — use **Check Permissions…** in the menu
+to confirm everything is in place. If you previously trusted the old **BLEUnlock Fork
+Signing** certificate, it is no longer needed; you can remove it in Keychain Access or run
 `security delete-certificate -c "BLEUnlock Fork Signing"`.
 
 ## Setting up
