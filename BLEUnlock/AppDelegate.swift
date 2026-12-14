@@ -29,6 +29,7 @@ private let lockRSSIMenuItemKind = "lockRSSI"
 private let pauseNowPlayingNoticeShownKey = "pauseNowPlayingNoticeShown"
 private let autoCheckUpdatesKey = "autoCheckUpdates"
 private let legacyBundleIDMigrationKey = "legacyBundleIDMigrationComplete"
+private let keychainItemTeamIDKey = "keychainItemTeamID"
 
 private enum AppNotificationKind: String {
     case lock
@@ -1872,13 +1873,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         return (status, item as? Data)
     }
     
-    func storePassword(_ password: String) {
-        guard let pw = password.data(using: .utf8) else {
-            errorModal("Failed to encode password")
-            return
+    /// Team identifier of the running build's code signature, or nil for
+    /// ad-hoc, self-signed and unsigned builds.
+    func currentSigningTeamID() -> String? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let selfCode = code else {
+            return nil
         }
-        
-        let query: [String: Any] = [
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let selfStaticCode = staticCode else {
+            return nil
+        }
+        var info: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+        guard SecCodeCopySigningInformation(selfStaticCode, flags, &info) == errSecSuccess,
+              let dict = info as? [String: Any] else {
+            return nil
+        }
+        return normalizedTeamID(dict[kSecCodeInfoTeamIdentifier as String] as? String)
+    }
+
+    func passwordItemAttributes(_ pw: Data) -> [String: Any] {
+        [
             String(kSecClass): kSecClassGenericPassword,
             String(kSecAttrAccount): NSUserName(),
             String(kSecAttrService): currentKeychainServiceIdentifier(),
@@ -1886,13 +1902,60 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             String(kSecAttrAccessible): kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             String(kSecValueData): pw,
         ]
-        SecItemDelete(query as CFDictionary)
-        let status = SecItemAdd(query as CFDictionary, nil)
+    }
+
+    /// Deletes the current-service item and adds it again from this build, so
+    /// its ACL/partition list is bound to this build's signing identity.
+    func writePasswordItem(_ pw: Data) -> OSStatus {
+        SecItemDelete(keychainQuery(service: currentKeychainServiceIdentifier()) as CFDictionary)
+        return SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil)
+    }
+
+    /// Remembers that the keychain item was written by a build of the current
+    /// signing team (no-op for builds without a team ID).
+    func markKeychainItemWrittenByCurrentTeam() {
+        guard let teamID = currentSigningTeamID() else { return }
+        prefs.set(teamID, forKey: keychainItemTeamIDKey)
+    }
+
+    func keychainItemNeedsTeamRewrite() -> Bool {
+        shouldRewriteKeychainItem(currentTeamID: currentSigningTeamID(),
+                                  migratedTeamID: prefs.string(forKey: keychainItemTeamIDKey))
+    }
+
+    /// One-time rewrite after switching to a team-signed build. Only called
+    /// after the password was read successfully, so it is still in memory if
+    /// the add fails; in that case the add is retried once immediately.
+    func rewriteKeychainItemForCurrentTeam(_ password: String) {
+        guard let pw = password.data(using: .utf8) else { return }
+        var status = writePasswordItem(pw)
+        if status != errSecSuccess {
+            NSLog("BLEUnlock: keychain rewrite failed (status \(status)), retrying add")
+            status = SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil)
+        }
+        guard shouldMarkKeychainItemMigrated(addStatus: status) else {
+            NSLog("BLEUnlock: keychain rewrite retry failed (status \(status))")
+            let err = SecCopyErrorMessageString(status, nil)
+            errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
+            return
+        }
+        NSLog("BLEUnlock: keychain item rewritten for team \(currentSigningTeamID() ?? "-")")
+        markKeychainItemWrittenByCurrentTeam()
+    }
+
+    func storePassword(_ password: String) {
+        guard let pw = password.data(using: .utf8) else {
+            errorModal("Failed to encode password")
+            return
+        }
+
+        let status = writePasswordItem(pw)
         guard status == errSecSuccess else {
             let err = SecCopyErrorMessageString(status, nil)
             errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
             return
         }
+        markKeychainItemWrittenByCurrentTeam()
     }
 
     func fetchPassword(warn: Bool = false) -> String? {
@@ -1917,7 +1980,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             }
 
             if service != currentKeychainServiceIdentifier() {
+                // Legacy bundle ID item: re-store under the current service
+                // (this also marks the item as written by the current team).
                 storePassword(password)
+            } else if keychainItemNeedsTeamRewrite() {
+                rewriteKeychainItemForCurrentTeam(password)
             }
             return password
         }
@@ -1975,6 +2042,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             // item can show a one-time consent dialog that must not first appear
             // during a locked-screen unlock. A successful read re-stores the
             // password under the new service.
+            _ = fetchPassword()
+        } else if keychainItemNeedsTeamRewrite() {
+            // First launch of a team-signed (Developer ID) build: read the item
+            // now, while the user is present, and rewrite it so its ACL is bound
+            // to the team. The read may show one consent prompt; doing it here
+            // keeps it from first appearing during a locked-screen unlock.
             _ = fetchPassword()
         }
     }
