@@ -35,14 +35,16 @@ check(shouldMarkDeveloperIDNoticeShown(hasTeamID: false, alreadyShown: true) == 
       "no team ID, marked -> nothing to do")
 
 // isExistingBLEUnlockInstall: snapshot taken BEFORE the legacy-defaults migration
-check(isExistingBLEUnlockInstall(launchedBefore: false, hasStoredDevices: false) == false,
-      "no launch marker, no devices -> fresh install")
-check(isExistingBLEUnlockInstall(launchedBefore: true, hasStoredDevices: false) == true,
+check(isExistingBLEUnlockInstall(launchedBefore: false, hasStoredDevices: false, hasLegacyStoredDevices: false) == false,
+      "no launch marker, no devices, no legacy devices -> fresh install")
+check(isExistingBLEUnlockInstall(launchedBefore: true, hasStoredDevices: false, hasLegacyStoredDevices: false) == true,
       "launch marker present -> existing install")
-check(isExistingBLEUnlockInstall(launchedBefore: false, hasStoredDevices: true) == true,
+check(isExistingBLEUnlockInstall(launchedBefore: false, hasStoredDevices: true, hasLegacyStoredDevices: false) == true,
       "stored devices present -> existing install")
-check(isExistingBLEUnlockInstall(launchedBefore: true, hasStoredDevices: true) == true,
+check(isExistingBLEUnlockInstall(launchedBefore: true, hasStoredDevices: true, hasLegacyStoredDevices: false) == true,
       "both present -> existing install")
+check(isExistingBLEUnlockInstall(launchedBefore: false, hasStoredDevices: false, hasLegacyStoredDevices: true) == true,
+      "devices only in a legacy bundle ID domain -> existing install")
 
 if failures > 0 {
     print("\(failures) failure(s)")

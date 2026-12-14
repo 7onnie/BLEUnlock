@@ -183,6 +183,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     let smdQueue = DispatchQueue(label: "com.github.7onnie.BLEUnlock.smd")
     let prefs = UserDefaults.standard
     var didMigrateLegacyDataThisLaunch = false
+    /// The one-time team rewrite of the keychain item is tried at most once
+    /// per launch (it can show a keychain "make changes" prompt).
+    var keychainRewriteAttemptedThisLaunch = false
     var displaySleep = false
     var systemSleep = false
     var connected = false
@@ -1906,10 +1909,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     /// Deletes the current-service item and adds it again from this build, so
-    /// its ACL/partition list is bound to this build's signing identity.
-    func writePasswordItem(_ pw: Data) -> OSStatus {
-        SecItemDelete(keychainQuery(service: currentKeychainServiceIdentifier()) as CFDictionary)
-        return SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil)
+    /// its ACL/partition list is bound to this build's signing identity. If
+    /// the delete is refused (e.g. the user denies the keychain "make changes"
+    /// prompt for an item created by another build), the old item is left
+    /// alone and no add is attempted (addStatus nil).
+    func writePasswordItem(_ pw: Data) -> (deleteStatus: OSStatus, addStatus: OSStatus?) {
+        let deleteStatus = SecItemDelete(keychainQuery(service: currentKeychainServiceIdentifier()) as CFDictionary)
+        guard shouldAddAfterDelete(deleteStatus: deleteStatus) else {
+            NSLog("BLEUnlock: keychain delete failed (status \(deleteStatus)), item kept")
+            return (deleteStatus, nil)
+        }
+        return (deleteStatus, SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil))
     }
 
     /// Remembers that the keychain item was written by a build of the current
@@ -1925,23 +1935,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     /// One-time rewrite after switching to a team-signed build. Only called
-    /// after the password was read successfully, so it is still in memory if
-    /// the add fails; in that case the add is retried once immediately.
+    /// from an interactive launch after the password was read successfully,
+    /// so it is still in memory if the add fails; in that case the add is
+    /// retried once immediately. A refused delete keeps the old (working)
+    /// item silently and the rewrite is tried again on a later launch.
     func rewriteKeychainItemForCurrentTeam(_ password: String) {
         guard let pw = password.data(using: .utf8) else { return }
-        var status = writePasswordItem(pw)
-        if status != errSecSuccess {
-            NSLog("BLEUnlock: keychain rewrite failed (status \(status)), retrying add")
-            status = SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil)
+        let result = writePasswordItem(pw)
+        var outcome = keychainRewriteOutcome(deleteStatus: result.deleteStatus, addStatus: result.addStatus)
+        var addStatus = result.addStatus
+        if outcome == .itemLost {
+            NSLog("BLEUnlock: keychain rewrite add failed (status \(addStatus ?? 0)), retrying add")
+            addStatus = SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil)
+            outcome = keychainRewriteOutcome(deleteStatus: result.deleteStatus, addStatus: addStatus)
         }
-        guard shouldMarkKeychainItemMigrated(addStatus: status) else {
-            NSLog("BLEUnlock: keychain rewrite retry failed (status \(status))")
+        if shouldMarkKeychainItemMigrated(outcome) {
+            NSLog("BLEUnlock: keychain item rewritten for team \(currentSigningTeamID() ?? "-")")
+            markKeychainItemWrittenByCurrentTeam()
+            return
+        }
+        if shouldReportKeychainRewriteFailure(outcome) {
+            let status = addStatus ?? result.deleteStatus
+            NSLog("BLEUnlock: keychain rewrite retry failed (status \(status)), password item lost")
             let err = SecCopyErrorMessageString(status, nil)
             errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
             return
         }
-        NSLog("BLEUnlock: keychain item rewritten for team \(currentSigningTeamID() ?? "-")")
-        markKeychainItemWrittenByCurrentTeam()
+        NSLog("BLEUnlock: keychain item not rewritten (delete status \(result.deleteStatus)), will retry on a later launch")
     }
 
     func storePassword(_ password: String) {
@@ -1950,7 +1970,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return
         }
 
-        let status = writePasswordItem(pw)
+        let result = writePasswordItem(pw)
+        let status = result.addStatus ?? result.deleteStatus
         guard status == errSecSuccess else {
             let err = SecCopyErrorMessageString(status, nil)
             errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
@@ -1959,7 +1980,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         markKeychainItemWrittenByCurrentTeam()
     }
 
-    func fetchPassword(warn: Bool = false) -> String? {
+    /// allowTeamRewrite: only the interactive launch-time read may do the
+    /// one-time team rewrite of the item; never the locked-screen unlock path.
+    func fetchPassword(warn: Bool = false, allowTeamRewrite: Bool = false) -> String? {
         var lastFailureStatus: OSStatus?
 
         for service in keychainServiceIdentifiersForLookup() {
@@ -1984,7 +2007,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 // Legacy bundle ID item: re-store under the current service
                 // (this also marks the item as written by the current team).
                 storePassword(password)
-            } else if keychainItemNeedsTeamRewrite() {
+            } else if shouldAttemptKeychainRewrite(needsRewrite: keychainItemNeedsTeamRewrite(),
+                                                   interactive: allowTeamRewrite && !isScreenLocked(),
+                                                   attemptedThisLaunch: keychainRewriteAttemptedThisLaunch) {
+                keychainRewriteAttemptedThisLaunch = true
                 rewriteKeychainItemForCurrentTeam(password)
             }
             return password
@@ -2021,6 +2047,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         prefs.set(true, forKey: legacyBundleIDMigrationKey)
     }
 
+    /// True if a legacy bundle ID's preferences hold a device selection, i.e.
+    /// the user upgrades directly from an upstream build.
+    func legacyDomainsHaveStoredDevices() -> Bool {
+        for legacyBundleIdentifier in legacyMainBundleIdentifiers {
+            guard let legacyDefaults = UserDefaults(suiteName: legacyBundleIdentifier),
+                  let legacyDomain = legacyDefaults.persistentDomain(forName: legacyBundleIdentifier) else {
+                continue
+            }
+            if legacyDomain["devices"] != nil || legacyDomain["device"] != nil {
+                return true
+            }
+        }
+        return false
+    }
+
     func legacyLauncherBundleIdentifiers() -> [String] {
         legacyMainBundleIdentifiers.map { $0 + launcherBundleIDSuffix }
     }
@@ -2044,13 +2085,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             // during a locked-screen unlock. A successful read re-stores the
             // password under the new service.
             _ = fetchPassword()
-        } else if keychainItemNeedsTeamRewrite() {
-            // First launch of a team-signed (Developer ID) build: read the item
-            // now, while the user is present, and rewrite it so its ACL is bound
-            // to the team. The read may show one consent prompt; doing it here
-            // keeps it from first appearing during a locked-screen unlock.
-            _ = fetchPassword()
         }
+        // The one-time team rewrite (Developer ID) happens in the regular
+        // launch-time password read in applicationDidFinishLaunching, which
+        // only runs when unlocking is actually used, so users without unlock
+        // never get a keychain prompt or error dialog for it.
     }
     
     @objc func askPassword() {
@@ -2774,7 +2813,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // install look like an existing one.
         let wasExistingInstall = isExistingBLEUnlockInstall(
             launchedBefore: prefs.object(forKey: legacyBundleIDMigrationKey) != nil,
-            hasStoredDevices: prefs.object(forKey: "devices") != nil || prefs.object(forKey: "device") != nil)
+            hasStoredDevices: prefs.object(forKey: "devices") != nil || prefs.object(forKey: "device") != nil,
+            hasLegacyStoredDevices: legacyDomainsHaveStoredDevices())
         migrateLegacyAppDataIfNeeded()
         // Clean up all legacy login items and sync pref with actual registration state.
         smdQueue.async { [weak self] in
@@ -2872,7 +2912,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         dnc.addObserver(self, selector: #selector(onScreensaverStart), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstart"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStop), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstop"), object: nil)
 
-        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") && fetchPassword() == nil {
+        // Launch-time read while the user is present: also does the one-time
+        // keychain rewrite for a team-signed build (may show one prompt).
+        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") && fetchPassword(allowTeamRewrite: true) == nil {
             askPassword()
         }
         if prefs.bool(forKey: "launchAtLogin") {

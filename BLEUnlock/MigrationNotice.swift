@@ -25,7 +25,9 @@ func shouldMarkDeveloperIDNoticeShown(hasTeamID: Bool, alreadyShown: Bool) -> Bo
 
 /// Existing installation = preferences from an earlier launch existed before
 /// this launch touched them: the launch marker every build since 1.15.0
-/// writes on first start, or a stored device selection (older builds).
-func isExistingBLEUnlockInstall(launchedBefore: Bool, hasStoredDevices: Bool) -> Bool {
-    return launchedBefore || hasStoredDevices
+/// writes on first start, or a stored device selection (older builds), or a
+/// stored device selection in a legacy bundle ID's domain (upstream builds,
+/// whose prefs are only copied over by the migration after the snapshot).
+func isExistingBLEUnlockInstall(launchedBefore: Bool, hasStoredDevices: Bool, hasLegacyStoredDevices: Bool) -> Bool {
+    return launchedBefore || hasStoredDevices || hasLegacyStoredDevices
 }
