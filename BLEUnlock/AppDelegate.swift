@@ -2909,7 +2909,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // otherwise CBCentralManager.scanForPeripherals won't work.
         NSApp.setActivationPolicy(.accessory)
 
-        // After setup and BLE start, so the modal never delays monitoring.
+        // After setup and BLE start, so monitoring is already running. Note:
+        // like askPassword(), the modal pauses default-mode timers (signal /
+        // lock-delay) while it is open; it only appears right after an update
+        // the user just confirmed, so they are at the Mac.
         DispatchQueue.main.async { [weak self] in
             self?.showDeveloperIDNoticeIfNeeded(isExistingInstall: wasExistingInstall)
         }
