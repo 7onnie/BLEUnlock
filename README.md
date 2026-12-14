@@ -66,19 +66,16 @@ Download the latest `BLEUnlock-vX.Y.Z.dmg` (or `.zip`) from the
 [**Releases**](https://github.com/7onnie/BLEUnlock/releases/latest) page, open it, and move
 `BLEUnlock.app` to your **Applications** folder.
 
-> [!IMPORTANT]
-> This fork is **not** enrolled in the Apple Developer Program. Releases are signed with a
-> stable self-signed certificate — not notarized — so macOS Gatekeeper blocks the app on the
-> **first** launch. Clear it once:
->
-> 1. Move `BLEUnlock.app` to `/Applications`.
-> 2. In Terminal, run `xattr -dr com.apple.quarantine /Applications/BLEUnlock.app`
->    (or right-click the app → **Open** → **Open**, then in *System Settings → Privacy &
->    Security* click **Open Anyway**).
-> 3. On first start, grant the requested **Bluetooth**, **Accessibility**, **Keychain**, and
->    **Notification** permissions.
+> [!NOTE]
+> Starting with **1.16.0**, releases are signed with an Apple **Developer ID** and notarized by
+> Apple, so Gatekeeper opens the app normally — no `xattr` / "Open Anyway" workaround needed.
+> On first start, grant the requested **Bluetooth**, **Accessibility**, **Keychain**, and
+> **Notification** permissions.
 >
 > Use **Check Permissions…** in the menu at any time to confirm every required grant is in place.
+>
+> Older self-signed releases (1.15.x and earlier) were not notarized; if you install one of
+> those, clear Gatekeeper once with `xattr -dr com.apple.quarantine /Applications/BLEUnlock.app`.
 
 ### Keeping permissions across updates
 

@@ -22,5 +22,6 @@ jobs:
         swiftc -o /tmp/permreport-tests Tests/PermissionReportTests/main.swift BLEUnlock/PermissionReport.swift && /tmp/permreport-tests
         swiftc -o /tmp/lockdecision-tests Tests/LockDecisionTests/main.swift BLEUnlock/LockDecision.swift && /tmp/lockdecision-tests
         swiftc -o /tmp/keychainmigration-tests Tests/KeychainMigrationTests/main.swift BLEUnlock/KeychainMigration.swift && /tmp/keychainmigration-tests
+        swiftc -o /tmp/migrationnotice-tests Tests/MigrationNoticeTests/main.swift BLEUnlock/MigrationNotice.swift && /tmp/migrationnotice-tests
     - name: Start xcodebuild test
       run: xcodebuild clean build -project BLEUnlock.xcodeproj -scheme BLEUnlock CODE_SIGNING_ALLOWED=NO

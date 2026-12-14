@@ -30,6 +30,7 @@ private let pauseNowPlayingNoticeShownKey = "pauseNowPlayingNoticeShown"
 private let autoCheckUpdatesKey = "autoCheckUpdates"
 private let legacyBundleIDMigrationKey = "legacyBundleIDMigrationComplete"
 private let keychainItemTeamIDKey = "keychainItemTeamID"
+private let developerIDNoticeShownKey = "developerIDNoticeShown"
 
 private enum AppNotificationKind: String {
     case lock
@@ -2768,6 +2769,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        // Snapshot BEFORE the legacy migration: it sets the launch marker and
+        // copies legacy prefs unconditionally, which would make a fresh
+        // install look like an existing one.
+        let wasExistingInstall = isExistingBLEUnlockInstall(
+            launchedBefore: prefs.object(forKey: legacyBundleIDMigrationKey) != nil,
+            hasStoredDevices: prefs.object(forKey: "devices") != nil || prefs.object(forKey: "device") != nil)
         migrateLegacyAppDataIfNeeded()
         // Clean up all legacy login items and sync pref with actual registration state.
         smdQueue.async { [weak self] in
@@ -2901,6 +2908,39 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // This is required because we can't have LSUIElement set to true in Info.plist,
         // otherwise CBCentralManager.scanForPeripherals won't work.
         NSApp.setActivationPolicy(.accessory)
+
+        // After setup and BLE start, so the modal never delays monitoring.
+        DispatchQueue.main.async { [weak self] in
+            self?.showDeveloperIDNoticeIfNeeded(isExistingInstall: wasExistingInstall)
+        }
+    }
+
+    /// One-time notice on the first launch of a Developer ID build: macOS asks
+    /// once more for Accessibility/Bluetooth (and possibly the keychain), then
+    /// never again on updates. Fresh installs are only marked, not shown.
+    func showDeveloperIDNoticeIfNeeded(isExistingInstall: Bool) {
+        let hasTeamID = currentSigningTeamID() != nil
+        let alreadyShown = prefs.bool(forKey: developerIDNoticeShownKey)
+        let show = shouldShowDeveloperIDNotice(hasTeamID: hasTeamID,
+                                               alreadyShown: alreadyShown,
+                                               isExistingInstall: isExistingInstall)
+        if shouldMarkDeveloperIDNoticeShown(hasTeamID: hasTeamID, alreadyShown: alreadyShown) {
+            // Mark before presenting, so a crash or quit while the alert is
+            // open cannot show it a second time.
+            prefs.set(true, forKey: developerIDNoticeShownKey)
+        }
+        guard show else { return }
+
+        let alert = NSAlert()
+        alert.messageText = t("developer_id_notice_title")
+        alert.informativeText = t("developer_id_notice_text")
+        alert.window.title = "BLEUnlock"
+        alert.addButton(withTitle: t("check_permissions"))
+        alert.addButton(withTitle: t("ok"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            checkPermissions()
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

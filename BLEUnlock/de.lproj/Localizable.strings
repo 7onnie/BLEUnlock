@@ -89,3 +89,5 @@
 "wake_on_proximity" = "Aufwachen bei Annäherung";
 "wake_without_unlocking" = "Aufwachen ohne Entsperren";
 "pair_for_mac_hint" = "Pair to stabilize random address tracking →";
+"developer_id_notice_title" = "BLEUnlock ist jetzt von Apple notarisiert";
+"developer_id_notice_text" = "Ab dieser Version ist BLEUnlock mit einer Apple Developer ID signiert und notarisiert.\n\nWeil sich die Signatur der App geändert hat, verlangt macOS EINMALIG eine erneute Freigabe von Bedienungshilfen und Bluetooth (und ggf. einmal \"Immer erlauben\" für den Schlüsselbund-Eintrag). Künftige Updates fragen nicht mehr nach.\n\nMit \"Berechtigungen prüfen\" können Sie kontrollieren, ob alle Freigaben erteilt sind.";

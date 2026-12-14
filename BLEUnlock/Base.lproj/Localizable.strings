@@ -89,3 +89,5 @@
 "wake_on_proximity" = "Wake on Proximity";
 "wake_without_unlocking" = "Wake without Unlocking";
 "pair_for_mac_hint" = "Pair to stabilize random address tracking →";
+"developer_id_notice_title" = "BLEUnlock is now notarized by Apple";
+"developer_id_notice_text" = "Starting with this version, BLEUnlock is signed with an Apple Developer ID and notarized.\n\nBecause the app's signature changed, macOS asks ONCE more to allow Accessibility and Bluetooth (and possibly to choose \"Always Allow\" for the Keychain item). Future updates will not ask again.\n\nUse Check Permissions to verify every grant is in place.";
