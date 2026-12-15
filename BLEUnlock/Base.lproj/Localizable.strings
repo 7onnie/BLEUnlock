@@ -52,7 +52,7 @@
 "pause_now_playing" = "Pause \"Now Playing\" while Locked";
 "perm_accessibility" = "Accessibility (type password to unlock)";
 "perm_accessibility_denied" = "Not granted. BLEUnlock cannot type your password without it.";
-"perm_accessibility_cdhash_note" = "If Accessibility shows ❌ even though BLEUnlock is listed under System Settings → Privacy & Security → Accessibility: because this build is ad-hoc signed its signature changes on every update, so macOS ties the old grant to the previous version. Remove the BLEUnlock entry from the list and add the currently running app again. Do not run 'tccutil reset'.";
+"perm_accessibility_cdhash_note" = "If Accessibility shows ❌ even though BLEUnlock is switched on under System Settings → Privacy & Security → Accessibility: the entry still belongs to an older version. Remove it with \"–\" and restart BLEUnlock – the app will then ask for permission again.";
 "perm_bluetooth" = "Bluetooth permission";
 "perm_bluetooth_denied" = "Denied. Allow Bluetooth for BLEUnlock in System Settings → Privacy & Security → Bluetooth.";
 "perm_bluetooth_notdetermined" = "Not requested yet. Start monitoring a device to trigger the Bluetooth prompt.";

@@ -31,3 +31,21 @@ func shouldMarkDeveloperIDNoticeShown(hasTeamID: Bool, alreadyShown: Bool) -> Bo
 func isExistingBLEUnlockInstall(launchedBefore: Bool, hasStoredDevices: Bool, hasLegacyStoredDevices: Bool) -> Bool {
     return launchedBefore || hasStoredDevices || hasLegacyStoredDevices
 }
+
+/// One-time cleanup of the TCC entries left behind by the self-signed 1.15.x
+/// builds. macOS keeps those entries (bound to the old code requirement) next
+/// to the bundle ID, so the Developer ID build gets prompted repeatedly and
+/// the user has to remove the stale rows by hand. Resetting them once, before
+/// the app asks again, yields exactly one prompt per service. Only existing
+/// installs on a team-signed build, once per team ID.
+func shouldResetStaleTCCGrants(currentTeamID: String?, resetForTeamID: String?, isExistingInstall: Bool) -> Bool {
+    guard let team = currentTeamID, !team.isEmpty else { return false }
+    return isExistingInstall && team != resetForTeamID
+}
+
+/// Arguments for /usr/bin/tccutil. Always scoped to our bundle ID: an empty
+/// bundle ID would turn into a global reset of every app's grants.
+func tccResetArguments(bundleID: String?) -> [String]? {
+    guard let bid = bundleID, !bid.isEmpty else { return nil }
+    return ["reset", "All", bid]
+}

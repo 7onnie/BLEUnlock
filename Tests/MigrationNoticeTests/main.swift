@@ -46,6 +46,28 @@ check(isExistingBLEUnlockInstall(launchedBefore: true, hasStoredDevices: true, h
 check(isExistingBLEUnlockInstall(launchedBefore: false, hasStoredDevices: false, hasLegacyStoredDevices: true) == true,
       "devices only in a legacy bundle ID domain -> existing install")
 
+
+// shouldResetStaleTCCGrants: one-time reset of the self-signed era's TCC
+// entries, only for existing installs on a team-signed build, once per team.
+check(shouldResetStaleTCCGrants(currentTeamID: "PSDRTAXA65", resetForTeamID: nil, isExistingInstall: true) == true,
+      "team-signed, never reset, existing install -> reset")
+check(shouldResetStaleTCCGrants(currentTeamID: "PSDRTAXA65", resetForTeamID: nil, isExistingInstall: false) == false,
+      "team-signed, fresh install -> no reset")
+check(shouldResetStaleTCCGrants(currentTeamID: "PSDRTAXA65", resetForTeamID: "PSDRTAXA65", isExistingInstall: true) == false,
+      "already reset for this team -> no reset")
+check(shouldResetStaleTCCGrants(currentTeamID: "PSDRTAXA65", resetForTeamID: "OTHERTEAM1", isExistingInstall: true) == true,
+      "reset for another team -> reset again")
+check(shouldResetStaleTCCGrants(currentTeamID: nil, resetForTeamID: nil, isExistingInstall: true) == false,
+      "no team ID -> never reset")
+check(shouldResetStaleTCCGrants(currentTeamID: "", resetForTeamID: nil, isExistingInstall: true) == false,
+      "empty team ID -> never reset")
+
+// tccResetArguments: per-bundle reset of all services, never global
+check(tccResetArguments(bundleID: "com.github.7onnie.BLEUnlock") == ["reset", "All", "com.github.7onnie.BLEUnlock"],
+      "reset All scoped to the bundle ID")
+check(tccResetArguments(bundleID: "") == nil, "empty bundle ID -> no reset (would reset every app)")
+check(tccResetArguments(bundleID: nil) == nil, "nil bundle ID -> no reset")
+
 if failures > 0 {
     print("\(failures) failure(s)")
     exit(1)

@@ -31,6 +31,7 @@ private let autoCheckUpdatesKey = "autoCheckUpdates"
 private let legacyBundleIDMigrationKey = "legacyBundleIDMigrationComplete"
 private let keychainItemTeamIDKey = "keychainItemTeamID"
 private let developerIDNoticeShownKey = "developerIDNoticeShown"
+private let tccResetTeamIDKey = "tccResetTeamID"
 
 private enum AppNotificationKind: String {
     case lock
@@ -2815,6 +2816,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             launchedBefore: prefs.object(forKey: legacyBundleIDMigrationKey) != nil,
             hasStoredDevices: prefs.object(forKey: "devices") != nil || prefs.object(forKey: "device") != nil,
             hasLegacyStoredDevices: legacyDomainsHaveStoredDevices())
+        resetStaleTCCGrantsIfNeeded(isExistingInstall: wasExistingInstall)
         migrateLegacyAppDataIfNeeded()
         // Clean up all legacy login items and sync pref with actual registration state.
         smdQueue.async { [weak self] in
@@ -2958,6 +2960,36 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         DispatchQueue.main.async { [weak self] in
             self?.showDeveloperIDNoticeIfNeeded(isExistingInstall: wasExistingInstall)
         }
+    }
+
+    /// First launch of a Developer ID build on an existing install: drop the
+    /// TCC rows the self-signed builds left behind (they are bound to the old
+    /// code requirement and cause repeated prompts), then re-create the
+    /// Bluetooth manager so macOS asks exactly once for the new identity.
+    /// Accessibility is requested by the regular permission recovery.
+    func resetStaleTCCGrantsIfNeeded(isExistingInstall: Bool) {
+        let team = currentSigningTeamID()
+        let doneFor = prefs.string(forKey: tccResetTeamIDKey)
+        guard let teamID = team, teamID != doneFor else { return }
+        // Mark first (also for fresh installs): never reset twice for a team.
+        prefs.set(teamID, forKey: tccResetTeamIDKey)
+        guard shouldResetStaleTCCGrants(currentTeamID: teamID, resetForTeamID: doneFor,
+                                        isExistingInstall: isExistingInstall),
+              let args = tccResetArguments(bundleID: Bundle.main.bundleIdentifier) else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = args
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            NSLog("BLEUnlock: tccutil %@ exited %d", args.joined(separator: " "), proc.terminationStatus)
+        } catch {
+            NSLog("BLEUnlock: tccutil failed to launch: %@", error.localizedDescription)
+            return
+        }
+        ble.triggerAuthorizationPrompt()
     }
 
     /// One-time notice on the first launch of a Developer ID build: macOS asks
