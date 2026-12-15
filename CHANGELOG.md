@@ -1,5 +1,13 @@
 # Release Notes
 
+## 1.16.0
+
+- BLEUnlock is now signed with an Apple **Developer ID** and **notarized** by Apple. Gatekeeper opens it normally — the `xattr` / "Open Anyway" workaround is no longer needed.
+- One-time step when updating from 1.15.x or earlier: because the app's signature changed, macOS asks **once** to re-grant **Accessibility** and **Bluetooth** (and possibly to choose **Always Allow** for the saved-password Keychain item). BLEUnlock shows a short notice with a **Check Permissions** button on the first launch. Future updates keep all grants without asking again.
+- On that first launch BLEUnlock removes the permission entries left behind by the old signature, so each permission is requested exactly once — no need to delete stale entries in System Settings by hand.
+- The saved password's Keychain item is rewritten once by the Developer ID build, so future updates no longer trigger a Keychain prompt.
+- Removed the **Trust Updater Certificate…** feature (menu item, update-dialog button, Check Permissions row) — no longer needed with Developer ID signing. If you trusted the old "BLEUnlock Fork Signing" certificate, you can delete it in Keychain Access.
+
 ## 1.15.10
 
 - Fixed auto-lock/unlock silently never firing on macOS 27: the OS now hides the ARP table from normal apps (even with Local Network permission), so BLEUnlock could not identify the current network and stayed paused — the menu showed **Disable on this network** checked although you never set it. The router is now identified via macOS' own network state (no extra permission), with the old ARP lookup as fallback.

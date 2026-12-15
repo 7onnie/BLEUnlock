@@ -48,7 +48,7 @@
 "pause_now_playing" = "Pause \"Spielt jetzt\" während der Sperre";
 "perm_accessibility" = "Bedienungshilfen (Passwort eingeben zum Entsperren)";
 "perm_accessibility_denied" = "Nicht erteilt. BLEUnlock kann ohne dieses Recht kein Passwort eingeben.";
-"perm_accessibility_cdhash_note" = "Falls Bedienungshilfen ❌ zeigt, obwohl BLEUnlock unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen gelistet ist: Da dieser Build ad-hoc signiert ist, ändert sich die Signatur bei jedem Update, und macOS bindet die alte Freigabe an die vorherige Version. Entfernen Sie den BLEUnlock-Eintrag aus der Liste und fügen Sie die aktuell laufende App erneut hinzu. Führen Sie NICHT 'tccutil reset' aus.";
+"perm_accessibility_cdhash_note" = "Falls Bedienungshilfen ❌ zeigt, obwohl BLEUnlock unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen eingeschaltet ist: Der Eintrag gehört noch zu einer älteren Version. Entfernen Sie ihn mit „–“ und starten Sie BLEUnlock neu – die App fragt dann erneut nach der Freigabe.";
 "perm_bluetooth" = "Bluetooth-Berechtigung";
 "perm_bluetooth_denied" = "Verweigert. Erlauben Sie Bluetooth für BLEUnlock unter Systemeinstellungen → Datenschutz & Sicherheit → Bluetooth.";
 "perm_bluetooth_notdetermined" = "Noch nicht angefragt. Starten Sie die Überwachung eines Geräts, um die Bluetooth-Abfrage auszulösen.";
@@ -64,8 +64,6 @@
 "perm_event_script_found" = "Gefunden unter %@";
 "perm_event_script_missing" = "Nicht installiert (optional).";
 "perm_open_settings" = "Systemeinstellungen öffnen…";
-"perm_updater_cert" = "Updater-Zertifikat";
-"perm_updater_cert_untrusted" = "Nicht vertraut — Rechte werden bei jedem Update neu abgefragt. Nutze „Updater-Zertifikat vertrauen…\".";
 "permissions_check_title" = "Berechtigungs-Prüfung";
 "quit" = "BLEUnlock beenden";
 "scanning" = "Scanning";
@@ -80,7 +78,6 @@
 "update_install_failed" = "Update-Installation fehlgeschlagen";
 "update_up_to_date" = "BLEUnlock ist auf dem aktuellen Stand.";
 "update_intel_unsupported" = "Neuere Versionen von BLEUnlock benötigen einen Mac mit Apple Silicon. Dies ist die letzte Version für Intel-Macs.";
-"update_untrusted_hint" = "Das Zertifikat dieses Builds ist noch nicht vertrauenswürdig, dieses Update fragt daher Rechte neu ab. Wähle „Zertifikat zuerst vertrauen\", um sie über dieses und künftige Updates zu behalten.";
 "updates" = "Updates";
 "updates_available" = "Updates (verfügbar)";
 "unlock_device_logic" = "Entsperr-Logik";
@@ -92,13 +89,5 @@
 "wake_on_proximity" = "Aufwachen bei Annäherung";
 "wake_without_unlocking" = "Aufwachen ohne Entsperren";
 "pair_for_mac_hint" = "Pair to stabilize random address tracking →";
-"trust_updater_certificate" = "Updater-Zertifikat vertrauen…";
-"trust_certificate_first" = "Zertifikat zuerst vertrauen…";
-"cert_trust_title" = "Dem Updater-Zertifikat vertrauen?";
-"cert_trust_explain" = "BLEUnlocks Releases sind mit einem eigenen Zertifikat signiert. Wenn du ihm fürs Code-Signing vertraust (eine Touch-ID-/Passwort-Abfrage), behält macOS deine Bluetooth-, Bedienungshilfen- und Passwort-Freigaben über Updates hinweg, statt jedes Mal neu zu fragen.\n\nSicherheit: Danach gilt jede mit diesem Zertifikat signierte App auf diesem Mac als vertrauenswürdig fürs Code-Signing. Nur der Maintainer besitzt den privaten Schlüssel. Rückgängig: „BLEUnlock Fork Signing\" in der Schlüsselbundverwaltung entfernen oder ausführen: security delete-certificate -c \"BLEUnlock Fork Signing\"";
-"cert_trust_confirm" = "Vertrauen";
-"cert_trust_done" = "Zertifikat vertraut. Künftige Updates behalten deine Freigaben.";
-"cert_trust_done_reopen" = "Zertifikat vertraut. Wähle erneut „Nach Updates suchen…\", um zu installieren — deine Freigaben bleiben erhalten.";
-"cert_trust_failed" = "Zertifikat konnte nicht vertraut werden.";
-"cert_trust_no_resource" = "Das mitgelieferte Zertifikat wurde nicht gefunden.";
-"cert_already_trusted" = "Das Updater-Zertifikat ist bereits vertrauenswürdig. Updates behalten deine Freigaben.";
+"developer_id_notice_title" = "BLEUnlock ist jetzt von Apple notarisiert";
+"developer_id_notice_text" = "Ab dieser Version ist BLEUnlock mit einer Apple Developer ID signiert und notarisiert.\n\nWeil sich die Signatur der App geändert hat, verlangt macOS EINMALIG eine erneute Freigabe von Bedienungshilfen und Bluetooth (und ggf. einmal \"Immer erlauben\" für den Schlüsselbund-Eintrag). Künftige Updates fragen nicht mehr nach.\n\nMit \"Berechtigungen prüfen\" können Sie kontrollieren, ob alle Freigaben erteilt sind.";

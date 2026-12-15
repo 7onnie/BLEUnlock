@@ -63,14 +63,11 @@ brew install --cask 7onnie/tap/bleunlock
 
 从 [Releases](https://github.com/7onnie/BLEUnlock/releases) 下载 dmg 文件，打开后将 BLEUnlock 拖到“应用程序”文件夹。
 
-> 注意：这个 fork 没有加入 Apple Developer Program，因此发布版本无法使用 Apple Developer ID 进行分发签名和公证。首次启动时，macOS 可能会拦截应用。
+> 注意：从 **1.16.0** 起，发布版本使用 Apple **Developer ID** 签名并经过 Apple 公证。Gatekeeper 可正常打开应用，不再需要 `xattr` 或「仍要打开」的变通方法。应用启动后，请按提示授予蓝牙、辅助功能、钥匙串和通知等权限。
 >
-> 首次双击打开时，macOS 会弹出「无法验证是否包含恶意软件」的提示，只有「完成」和「移到废纸篓」两个按钮。请按下面的流程处理：
-> 1. 先将 `BLEUnlock.app` 移动到 `/Applications`。
-> 2. 打开终端，执行以下命令清除隔离标记：`sudo xattr -rd com.apple.quarantine /Applications/BLEUnlock.app`
-> 3. 如果仍被拦截，打开 **系统设置** -> **隐私与安全性**，滚动到页面底部，对 BLEUnlock 点击 **仍要打开**。
-> 4. 再次启动应用，并在弹窗中确认 **打开**。
-> 5. 应用启动后，再按提示授予蓝牙、辅助功能、钥匙串和通知等权限。
+> 从 1.15.x 或更早版本更新时，由于签名已更改，macOS 会**一次性**要求重新授予辅助功能和蓝牙权限。可通过菜单中的 **Check Permissions…** 确认。之后的更新不会再次询问。
+>
+> 仅当安装未经公证的旧版本（1.15.x 及更早）时，才需要清除一次隔离标记：`xattr -dr com.apple.quarantine /Applications/BLEUnlock.app`
 >
 > 为了尽量减少更新后的重复授权，请始终覆盖 `/Applications/BLEUnlock.app`，不要从不同目录运行多个副本。
 

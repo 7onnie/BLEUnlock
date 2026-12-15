@@ -61,14 +61,11 @@ brew install --cask 7onnie/tap/bleunlock
 
 [Releases](https://github.com/7onnie/BLEUnlock/releases)からdmgファイルをダウンロードして開き、BLEUnlockをアプリケーションフォルダに移動します。
 
-> 注意: このforkはApple Developer Programに加入していないため、配布用のApple Developer ID署名および公証を行えません。そのため、初回起動時にmacOSがアプリをブロックする場合があります。
+> 注意: **1.16.0** 以降のリリースは Apple **Developer ID** で署名され、Apple による公証を受けています。Gatekeeper で通常どおり開けるため、`xattr` や「このまま開く」の回避策は不要です。起動後は、Bluetooth、アクセシビリティ、キーチェイン、通知などの権限を順に許可してください。
 >
-> 初回ダブルクリック時に「悪意のあるソフトウェアか確認できないため開けません」と表示され「完了」「ゴミ箱に入れる」しか選べない場合：
-> 1. `BLEUnlock.app` を `/Applications` に移動します。
-> 2. ターミナルを開き、以下のコマンドで隔離属性を削除します：`sudo xattr -rd com.apple.quarantine /Applications/BLEUnlock.app`
-> 3. それでもブロックされる場合は、**システム設定** -> **プライバシーとセキュリティ** を開き、ページ下部で BLEUnlock に対して **このまま開く** を選びます。
-> 4. もう一度アプリを起動し、確認ダイアログで **開く** を選びます。
-> 5. 起動後は、Bluetooth、アクセシビリティ、キーチェイン、通知などの権限を順に許可してください。
+> 1.15.x 以前から更新した場合、署名が変わったため macOS が**一度だけ**アクセシビリティと Bluetooth の再許可を求めます。メニューの **Check Permissions…** で確認できます。それ以降のアップデートでは再度求められません。
+>
+> 公証されていない旧リリース（1.15.x 以前）をインストールする場合のみ、隔離属性を一度削除してください：`xattr -dr com.apple.quarantine /Applications/BLEUnlock.app`
 >
 > 更新時の再許可をできるだけ減らすため、常に `/Applications/BLEUnlock.app` を上書きし、別のフォルダにあるコピーは起動しないことをおすすめします。
 

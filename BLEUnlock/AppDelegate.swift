@@ -29,6 +29,9 @@ private let lockRSSIMenuItemKind = "lockRSSI"
 private let pauseNowPlayingNoticeShownKey = "pauseNowPlayingNoticeShown"
 private let autoCheckUpdatesKey = "autoCheckUpdates"
 private let legacyBundleIDMigrationKey = "legacyBundleIDMigrationComplete"
+private let keychainItemTeamIDKey = "keychainItemTeamID"
+private let developerIDNoticeShownKey = "developerIDNoticeShown"
+private let tccResetTeamIDKey = "tccResetTeamID"
 
 private enum AppNotificationKind: String {
     case lock
@@ -153,7 +156,7 @@ func notifyUpdateAvailable() {
     }
 }
 
-private enum UpdateDialogAction { case trustFirst, install, browserDownload, openReleases, cancel }
+private enum UpdateDialogAction { case install, browserDownload, openReleases, cancel }
 
 @NSApplicationMain
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, NSUserNotificationCenterDelegate, UNUserNotificationCenterDelegate, BLEDelegate {
@@ -181,6 +184,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     let smdQueue = DispatchQueue(label: "com.github.7onnie.BLEUnlock.smd")
     let prefs = UserDefaults.standard
     var didMigrateLegacyDataThisLaunch = false
+    /// The one-time team rewrite of the keychain item is tried at most once
+    /// per launch (it can show a keychain "make changes" prompt).
+    var keychainRewriteAttemptedThisLaunch = false
     var displaySleep = false
     var systemSleep = false
     var connected = false
@@ -1872,13 +1878,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         return (status, item as? Data)
     }
     
-    func storePassword(_ password: String) {
-        guard let pw = password.data(using: .utf8) else {
-            errorModal("Failed to encode password")
-            return
+    /// Team identifier of the running build's code signature, or nil for
+    /// ad-hoc, self-signed and unsigned builds.
+    func currentSigningTeamID() -> String? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let selfCode = code else {
+            return nil
         }
-        
-        let query: [String: Any] = [
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let selfStaticCode = staticCode else {
+            return nil
+        }
+        var info: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+        guard SecCodeCopySigningInformation(selfStaticCode, flags, &info) == errSecSuccess,
+              let dict = info as? [String: Any] else {
+            return nil
+        }
+        return normalizedTeamID(dict[kSecCodeInfoTeamIdentifier as String] as? String)
+    }
+
+    func passwordItemAttributes(_ pw: Data) -> [String: Any] {
+        [
             String(kSecClass): kSecClassGenericPassword,
             String(kSecAttrAccount): NSUserName(),
             String(kSecAttrService): currentKeychainServiceIdentifier(),
@@ -1886,16 +1907,83 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             String(kSecAttrAccessible): kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             String(kSecValueData): pw,
         ]
-        SecItemDelete(query as CFDictionary)
-        let status = SecItemAdd(query as CFDictionary, nil)
+    }
+
+    /// Deletes the current-service item and adds it again from this build, so
+    /// its ACL/partition list is bound to this build's signing identity. If
+    /// the delete is refused (e.g. the user denies the keychain "make changes"
+    /// prompt for an item created by another build), the old item is left
+    /// alone and no add is attempted (addStatus nil).
+    func writePasswordItem(_ pw: Data) -> (deleteStatus: OSStatus, addStatus: OSStatus?) {
+        let deleteStatus = SecItemDelete(keychainQuery(service: currentKeychainServiceIdentifier()) as CFDictionary)
+        guard shouldAddAfterDelete(deleteStatus: deleteStatus) else {
+            NSLog("BLEUnlock: keychain delete failed (status \(deleteStatus)), item kept")
+            return (deleteStatus, nil)
+        }
+        return (deleteStatus, SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil))
+    }
+
+    /// Remembers that the keychain item was written by a build of the current
+    /// signing team (no-op for builds without a team ID).
+    func markKeychainItemWrittenByCurrentTeam() {
+        guard let teamID = currentSigningTeamID() else { return }
+        prefs.set(teamID, forKey: keychainItemTeamIDKey)
+    }
+
+    func keychainItemNeedsTeamRewrite() -> Bool {
+        shouldRewriteKeychainItem(currentTeamID: currentSigningTeamID(),
+                                  migratedTeamID: prefs.string(forKey: keychainItemTeamIDKey))
+    }
+
+    /// One-time rewrite after switching to a team-signed build. Only called
+    /// from an interactive launch after the password was read successfully,
+    /// so it is still in memory if the add fails; in that case the add is
+    /// retried once immediately. A refused delete keeps the old (working)
+    /// item silently and the rewrite is tried again on a later launch.
+    func rewriteKeychainItemForCurrentTeam(_ password: String) {
+        guard let pw = password.data(using: .utf8) else { return }
+        let result = writePasswordItem(pw)
+        var outcome = keychainRewriteOutcome(deleteStatus: result.deleteStatus, addStatus: result.addStatus)
+        var addStatus = result.addStatus
+        if outcome == .itemLost {
+            NSLog("BLEUnlock: keychain rewrite add failed (status \(addStatus ?? 0)), retrying add")
+            addStatus = SecItemAdd(passwordItemAttributes(pw) as CFDictionary, nil)
+            outcome = keychainRewriteOutcome(deleteStatus: result.deleteStatus, addStatus: addStatus)
+        }
+        if shouldMarkKeychainItemMigrated(outcome) {
+            NSLog("BLEUnlock: keychain item rewritten for team \(currentSigningTeamID() ?? "-")")
+            markKeychainItemWrittenByCurrentTeam()
+            return
+        }
+        if shouldReportKeychainRewriteFailure(outcome) {
+            let status = addStatus ?? result.deleteStatus
+            NSLog("BLEUnlock: keychain rewrite retry failed (status \(status)), password item lost")
+            let err = SecCopyErrorMessageString(status, nil)
+            errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
+            return
+        }
+        NSLog("BLEUnlock: keychain item not rewritten (delete status \(result.deleteStatus)), will retry on a later launch")
+    }
+
+    func storePassword(_ password: String) {
+        guard let pw = password.data(using: .utf8) else {
+            errorModal("Failed to encode password")
+            return
+        }
+
+        let result = writePasswordItem(pw)
+        let status = result.addStatus ?? result.deleteStatus
         guard status == errSecSuccess else {
             let err = SecCopyErrorMessageString(status, nil)
             errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
             return
         }
+        markKeychainItemWrittenByCurrentTeam()
     }
 
-    func fetchPassword(warn: Bool = false) -> String? {
+    /// allowTeamRewrite: only the interactive launch-time read may do the
+    /// one-time team rewrite of the item; never the locked-screen unlock path.
+    func fetchPassword(warn: Bool = false, allowTeamRewrite: Bool = false) -> String? {
         var lastFailureStatus: OSStatus?
 
         for service in keychainServiceIdentifiersForLookup() {
@@ -1917,7 +2005,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             }
 
             if service != currentKeychainServiceIdentifier() {
+                // Legacy bundle ID item: re-store under the current service
+                // (this also marks the item as written by the current team).
                 storePassword(password)
+            } else if shouldAttemptKeychainRewrite(needsRewrite: keychainItemNeedsTeamRewrite(),
+                                                   interactive: allowTeamRewrite && !isScreenLocked(),
+                                                   attemptedThisLaunch: keychainRewriteAttemptedThisLaunch) {
+                keychainRewriteAttemptedThisLaunch = true
+                rewriteKeychainItemForCurrentTeam(password)
             }
             return password
         }
@@ -1953,6 +2048,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         prefs.set(true, forKey: legacyBundleIDMigrationKey)
     }
 
+    /// True if a legacy bundle ID's preferences hold a device selection, i.e.
+    /// the user upgrades directly from an upstream build.
+    func legacyDomainsHaveStoredDevices() -> Bool {
+        for legacyBundleIdentifier in legacyMainBundleIdentifiers {
+            guard let legacyDefaults = UserDefaults(suiteName: legacyBundleIdentifier),
+                  let legacyDomain = legacyDefaults.persistentDomain(forName: legacyBundleIdentifier) else {
+                continue
+            }
+            if legacyDomain["devices"] != nil || legacyDomain["device"] != nil {
+                return true
+            }
+        }
+        return false
+    }
+
     func legacyLauncherBundleIdentifiers() -> [String] {
         legacyMainBundleIdentifiers.map { $0 + launcherBundleIDSuffix }
     }
@@ -1977,6 +2087,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             // password under the new service.
             _ = fetchPassword()
         }
+        // The one-time team rewrite (Developer ID) happens in the regular
+        // launch-time password read in applicationDidFinishLaunching, which
+        // only runs when unlocking is actually used, so users without unlock
+        // never get a keychain prompt or error dialog for it.
     }
     
     @objc func askPassword() {
@@ -2160,20 +2274,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 case .available(let version, let downloadURL, let releaseURL):
                     savePendingUpdate(version: version, downloadURL: downloadURL, releaseURL: releaseURL)
                     self.refreshUpdateMenuItems()
-                    let trusted = self.isUpdaterCertTrusted()
                     let alert = NSAlert()
                     alert.messageText = t("update_available_title")
-                    var body = String(format: t("update_available_message"), version)
-                    if !trusted { body += "\n\n" + t("update_untrusted_hint") }
-                    alert.informativeText = body
+                    alert.informativeText = String(format: t("update_available_message"), version)
                     alert.window.title = "BLEUnlock"
 
                     // Build buttons and a parallel action list so response handling
                     // never depends on hard-coded first/second/third indices.
                     var actions: [UpdateDialogAction] = []
-                    if !trusted {
-                        alert.addButton(withTitle: t("trust_certificate_first")); actions.append(.trustFirst)
-                    }
                     if let downloadURL {
                         let isZip = downloadURL.pathExtension.lowercased() == "zip"
                         alert.addButton(withTitle: t(isZip ? "install_update" : "download_update"))
@@ -2187,14 +2295,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                     let idx = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
                     guard idx >= 0 && idx < actions.count else { return }
                     switch actions[idx] {
-                    case .trustFirst:
-                        DispatchQueue.global(qos: .userInitiated).async {
-                            let r = self.trustUpdaterCertificate()
-                            DispatchQueue.main.async {
-                                if r.ok { self.infoModal(t("cert_trust_done_reopen")) }
-                                else { self.errorModal(t("cert_trust_failed"), info: r.message) }
-                            }
-                        }
                     case .install:
                         if let downloadURL {
                             installUpdate(fromZip: downloadURL) { errorMessage in
@@ -2423,7 +2523,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         
         mainMenu.addItem(withTitle: t("set_password"), action: #selector(askPassword), keyEquivalent: "")
         mainMenu.addItem(withTitle: t("check_permissions"), action: #selector(checkPermissions), keyEquivalent: "")
-        mainMenu.addItem(withTitle: t("trust_updater_certificate"), action: #selector(trustUpdaterCertificateMenu), keyEquivalent: "")
 
         item = mainMenu.addItem(withTitle: t("passive_mode"), action: #selector(togglePassiveMode), keyEquivalent: "")
         item.state = prefs.bool(forKey: "passiveMode") ? .on : .off
@@ -2500,63 +2599,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         return nil
     }
 
-    /// True if the running app already chains to a trusted anchor — i.e. the
-    /// updater certificate is trusted and TCC will persist grants across updates.
-    func isUpdaterCertTrusted() -> Bool {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        proc.arguments = anchorTrustedArguments(bundlePath: Bundle.main.bundlePath)
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        do { try proc.run(); proc.waitUntilExit() } catch { return false }
-        return isBundleTrusted(codesignExitCode: proc.terminationStatus)
-    }
-
-    /// Trusts the bundled public certificate for code signing in the user-domain
-    /// login keychain (triggers a Touch-ID/password prompt). Returns (true, nil)
-    /// on success, (false, message) otherwise. Blocks until the user responds —
-    /// call off the main queue.
-    func trustUpdaterCertificate() -> (ok: Bool, message: String?) {
-        guard let certURL = Bundle.main.url(forResource: "SigningCertificate", withExtension: "cer") else {
-            return (false, t("cert_trust_no_resource"))
-        }
-        let login = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Keychains/login.keychain-db")
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        proc.arguments = addTrustedCertArguments(certPath: certURL.path, loginKeychainPath: login)
-        let errPipe = Pipe()
-        proc.standardError = errPipe
-        do { try proc.run() } catch { return (false, error.localizedDescription) }
-        proc.waitUntilExit()
-        if proc.terminationStatus == 0 { return (true, nil) }
-        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-        let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 }
-            ?? "security exited \(proc.terminationStatus)"
-        return (false, msg)
-    }
-
-    @objc func trustUpdaterCertificateMenu() {
-        if isUpdaterCertTrusted() {
-            infoModal(t("cert_already_trusted"))
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = t("cert_trust_title")
-        alert.informativeText = t("cert_trust_explain")
-        alert.window.title = "BLEUnlock"
-        alert.addButton(withTitle: t("cert_trust_confirm"))
-        alert.addButton(withTitle: t("cancel"))
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.trustUpdaterCertificate()
-            DispatchQueue.main.async {
-                if result.ok { self.infoModal(t("cert_trust_done")) }
-                else { self.errorModal(t("cert_trust_failed"), info: result.message) }
-            }
-        }
-    }
-
     /// Diagnostic report of the ACTUAL runtime permission state from the real APIs
     /// (Accessibility, Bluetooth, Automation, Notifications, event script), as
     /// opposed to what System Settings shows — a stale System Settings entry can
@@ -2628,12 +2670,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             items.append(PermissionItem(name: t("perm_event_script"), state: .info, detail: String(format: t("perm_event_script_found"), path)))
         } else {
             items.append(PermissionItem(name: t("perm_event_script"), state: .info, detail: t("perm_event_script_missing")))
-        }
-
-        if isUpdaterCertTrusted() {
-            items.append(PermissionItem(name: t("perm_updater_cert"), state: .ok, detail: ""))
-        } else {
-            items.append(PermissionItem(name: t("perm_updater_cert"), state: .info, detail: t("perm_updater_cert_untrusted")))
         }
 
         let alert = NSAlert()
@@ -2773,6 +2809,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        // Snapshot BEFORE the legacy migration: it sets the launch marker and
+        // copies legacy prefs unconditionally, which would make a fresh
+        // install look like an existing one.
+        let wasExistingInstall = isExistingBLEUnlockInstall(
+            launchedBefore: prefs.object(forKey: legacyBundleIDMigrationKey) != nil,
+            hasStoredDevices: prefs.object(forKey: "devices") != nil || prefs.object(forKey: "device") != nil,
+            hasLegacyStoredDevices: legacyDomainsHaveStoredDevices())
+        resetStaleTCCGrantsIfNeeded(isExistingInstall: wasExistingInstall)
         migrateLegacyAppDataIfNeeded()
         // Clean up all legacy login items and sync pref with actual registration state.
         smdQueue.async { [weak self] in
@@ -2870,7 +2914,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         dnc.addObserver(self, selector: #selector(onScreensaverStart), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstart"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStop), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstop"), object: nil)
 
-        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") && fetchPassword() == nil {
+        // Launch-time read while the user is present: also does the one-time
+        // keychain rewrite for a team-signed build (may show one prompt).
+        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") && fetchPassword(allowTeamRewrite: true) == nil {
             askPassword()
         }
         if prefs.bool(forKey: "launchAtLogin") {
@@ -2906,6 +2952,72 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // This is required because we can't have LSUIElement set to true in Info.plist,
         // otherwise CBCentralManager.scanForPeripherals won't work.
         NSApp.setActivationPolicy(.accessory)
+
+        // After setup and BLE start, so monitoring is already running. Note:
+        // like askPassword(), the modal pauses default-mode timers (signal /
+        // lock-delay) while it is open; it only appears right after an update
+        // the user just confirmed, so they are at the Mac.
+        DispatchQueue.main.async { [weak self] in
+            self?.showDeveloperIDNoticeIfNeeded(isExistingInstall: wasExistingInstall)
+        }
+    }
+
+    /// First launch of a Developer ID build on an existing install: drop the
+    /// TCC rows the self-signed builds left behind (they are bound to the old
+    /// code requirement and cause repeated prompts), then re-create the
+    /// Bluetooth manager so macOS asks exactly once for the new identity.
+    /// Accessibility is requested by the regular permission recovery.
+    func resetStaleTCCGrantsIfNeeded(isExistingInstall: Bool) {
+        let team = currentSigningTeamID()
+        let doneFor = prefs.string(forKey: tccResetTeamIDKey)
+        guard let teamID = team, teamID != doneFor else { return }
+        // Mark first (also for fresh installs): never reset twice for a team.
+        prefs.set(teamID, forKey: tccResetTeamIDKey)
+        guard shouldResetStaleTCCGrants(currentTeamID: teamID, resetForTeamID: doneFor,
+                                        isExistingInstall: isExistingInstall),
+              let args = tccResetArguments(bundleID: Bundle.main.bundleIdentifier) else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = args
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            NSLog("BLEUnlock: tccutil %@ exited %d", args.joined(separator: " "), proc.terminationStatus)
+        } catch {
+            NSLog("BLEUnlock: tccutil failed to launch: %@", error.localizedDescription)
+            return
+        }
+        ble.triggerAuthorizationPrompt()
+    }
+
+    /// One-time notice on the first launch of a Developer ID build: macOS asks
+    /// once more for Accessibility/Bluetooth (and possibly the keychain), then
+    /// never again on updates. Fresh installs are only marked, not shown.
+    func showDeveloperIDNoticeIfNeeded(isExistingInstall: Bool) {
+        let hasTeamID = currentSigningTeamID() != nil
+        let alreadyShown = prefs.bool(forKey: developerIDNoticeShownKey)
+        let show = shouldShowDeveloperIDNotice(hasTeamID: hasTeamID,
+                                               alreadyShown: alreadyShown,
+                                               isExistingInstall: isExistingInstall)
+        if shouldMarkDeveloperIDNoticeShown(hasTeamID: hasTeamID, alreadyShown: alreadyShown) {
+            // Mark before presenting, so a crash or quit while the alert is
+            // open cannot show it a second time.
+            prefs.set(true, forKey: developerIDNoticeShownKey)
+        }
+        guard show else { return }
+
+        let alert = NSAlert()
+        alert.messageText = t("developer_id_notice_title")
+        alert.informativeText = t("developer_id_notice_text")
+        alert.window.title = "BLEUnlock"
+        alert.addButton(withTitle: t("check_permissions"))
+        alert.addButton(withTitle: t("ok"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            checkPermissions()
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

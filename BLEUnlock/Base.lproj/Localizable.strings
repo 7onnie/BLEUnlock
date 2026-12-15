@@ -52,7 +52,7 @@
 "pause_now_playing" = "Pause \"Now Playing\" while Locked";
 "perm_accessibility" = "Accessibility (type password to unlock)";
 "perm_accessibility_denied" = "Not granted. BLEUnlock cannot type your password without it.";
-"perm_accessibility_cdhash_note" = "If Accessibility shows ❌ even though BLEUnlock is listed under System Settings → Privacy & Security → Accessibility: because this build is ad-hoc signed its signature changes on every update, so macOS ties the old grant to the previous version. Remove the BLEUnlock entry from the list and add the currently running app again. Do not run 'tccutil reset'.";
+"perm_accessibility_cdhash_note" = "If Accessibility shows ❌ even though BLEUnlock is switched on under System Settings → Privacy & Security → Accessibility: the entry still belongs to an older version. Remove it with \"–\" and restart BLEUnlock – the app will then ask for permission again.";
 "perm_bluetooth" = "Bluetooth permission";
 "perm_bluetooth_denied" = "Denied. Allow Bluetooth for BLEUnlock in System Settings → Privacy & Security → Bluetooth.";
 "perm_bluetooth_notdetermined" = "Not requested yet. Start monitoring a device to trigger the Bluetooth prompt.";
@@ -68,8 +68,6 @@
 "perm_event_script_found" = "Found at %@";
 "perm_event_script_missing" = "Not installed (optional).";
 "perm_open_settings" = "Open System Settings…";
-"perm_updater_cert" = "Updater certificate";
-"perm_updater_cert_untrusted" = "Not trusted — permissions re-prompt on each update. Use \"Trust Updater Certificate…\".";
 "permissions_check_title" = "Permission Check";
 "quit" = "Quit BLEUnlock";
 "scanning" = "Scanning…";
@@ -84,7 +82,6 @@
 "update_install_failed" = "Failed to Install Update";
 "update_up_to_date" = "BLEUnlock is up to date.";
 "update_intel_unsupported" = "Newer versions of BLEUnlock require a Mac with Apple Silicon. This is the last version that supports Intel Macs.";
-"update_untrusted_hint" = "This build's certificate isn't trusted yet, so this update will re-ask for permissions. Choose \"Trust Certificate First\" to keep them across this and future updates.";
 "updates" = "Updates";
 "updates_available" = "Updates (Available)";
 "unlock_rssi" = "Unlock RSSI";
@@ -92,13 +89,5 @@
 "wake_on_proximity" = "Wake on Proximity";
 "wake_without_unlocking" = "Wake without Unlocking";
 "pair_for_mac_hint" = "Pair to stabilize random address tracking →";
-"trust_updater_certificate" = "Trust Updater Certificate…";
-"trust_certificate_first" = "Trust Certificate First…";
-"cert_trust_title" = "Trust the Updater Certificate?";
-"cert_trust_explain" = "BLEUnlock's releases are signed with its own certificate. Trusting it for code signing (one Touch ID / password prompt) lets macOS keep your Bluetooth, Accessibility, and saved-password permissions across updates instead of re-asking every time.\n\nSecurity: after this, any app signed with this certificate is trusted for code signing on this Mac. Only the maintainer holds the private key. To undo later, remove \"BLEUnlock Fork Signing\" in Keychain Access, or run: security delete-certificate -c \"BLEUnlock Fork Signing\"";
-"cert_trust_confirm" = "Trust";
-"cert_trust_done" = "Certificate trusted. Future updates will keep your permissions.";
-"cert_trust_done_reopen" = "Certificate trusted. Choose \"Check for Updates…\" again to install — it will keep your permissions.";
-"cert_trust_failed" = "Could not trust the certificate.";
-"cert_trust_no_resource" = "The bundled certificate could not be found.";
-"cert_already_trusted" = "The updater certificate is already trusted. Updates keep your permissions.";
+"developer_id_notice_title" = "BLEUnlock is now notarized by Apple";
+"developer_id_notice_text" = "Starting with this version, BLEUnlock is signed with an Apple Developer ID and notarized.\n\nBecause the app's signature changed, macOS asks ONCE more to allow Accessibility and Bluetooth (and possibly to choose \"Always Allow\" for the Keychain item). Future updates will not ask again.\n\nUse Check Permissions to verify every grant is in place.";
